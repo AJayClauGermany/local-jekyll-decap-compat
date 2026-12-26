@@ -1,0 +1,47 @@
+name: Check for new versions
+# Proposes new versions of Rustyll, Cobalt and Sveltia CMS as a pull request.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+concurrency: upstream
+
+jobs:
+  update:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          python3 scripts/update.py --write > notes.md || status=$?
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          if [ $status = 2 ]; then exit 0; fi
+          if [ $status != 0 ]; then exit $status; fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C upstream-versions
+          git commit -m "Use new upstream versions" versions.env
+          git push --force origin upstream-versions
+          # Pull requests made by a workflow do not start other workflows.
+          gh workflow run ci.yml --ref upstream-versions
+          printf '\nTests for this branch: %s/%s/actions/workflows/ci.yml?query=branch%%3Aupstream-versions\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" >> notes.md
+
+          title="New upstream versions"
+          if [ -n "$(gh pr list --head upstream-versions --state open --json number --jq '.[].number')" ]; then
+            gh pr edit upstream-versions --body-file notes.md
+          elif ! gh pr create --head upstream-versions --title "$title" --body-file notes.md; then
+            # Pull requests from workflows are off by default, under Settings > Actions > General.
+            printf '\nMerge the branch `upstream-versions` to use them.\n' >> notes.md
+            open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+            if [ -n "$open" ]; then gh issue edit "$open" --body-file notes.md; else gh issue create --title "$title" --body-file notes.md; fi
+          fi
