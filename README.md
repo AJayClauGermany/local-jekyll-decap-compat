@@ -73,7 +73,7 @@ The editor is [Sveltia CMS](https://sveltiacms.app/), which reads the same setti
 - a backend that needs a server, such as `git-gateway`, is replaced
 - fields left empty are not saved, as in Decap CMS
 
-Sveltia CMS normally needs Chrome or Edge to open a local folder. The preview passes the files along itself, so other browsers work as well. It only answers this computer, asks for a key that only the editor page has, and never touches the `.git` folder.
+Sveltia CMS normally needs Chrome or Edge to open a local folder. The preview passes the files along itself, so Firefox and Safari work as well. (In a private Safari window, the image list shows icons instead of previews.) It only answers this computer, asks for a key that only the editor page has, and never touches the `.git` folder.
 
 ## For maintainers
 

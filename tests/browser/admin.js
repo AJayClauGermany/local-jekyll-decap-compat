@@ -50,13 +50,6 @@ async function until(what, check) {
     await preview.goto(home);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(String(e)));
-    // TEMPORARY: when WebKit complains, compared to when pages are left.
-    const started = Date.now();
-    const events = [];
-    const note = (what) => events.push(`${Date.now() - started} ms ${what}`);
-    page.on('pageerror', (e) => note(e));
-    page.on('request', (q) => q.isNavigationRequest() && note(`leaves for ${q.url()}`));
-    process.on('exit', () => console.log(events.join('\n')));
 
     // Tabs in the background do not refresh.
     const shown = async () => {
@@ -80,6 +73,7 @@ async function until(what, check) {
     await page.bringToFront();
     await page.goto(address);
     await page.getByRole('row', { name: 'Hello again' }).waitFor();
+    // WebKit reports an error if the CMS is still reading files.
     await page.waitForLoadState('networkidle');
     await page.reload();
     await page.getByRole('row', { name: 'Hello again' }).waitFor();
@@ -125,13 +119,6 @@ async function until(what, check) {
     const stranger = await fetch(`${new URL(address).origin}/_local/fs/read?path=_config.yml`, { method: 'POST' });
     assert.equal(stranger.status, 403);
     assert.deepEqual(errors, []);
-    note('reads files and leaves on purpose');
-    await page.evaluate(() => {
-      const blob = new Blob([new Uint8Array(5e7)]);
-      for (let i = 0; i < 5; i++) blob.arrayBuffer().catch(() => {});
-    });
-    await page.reload();
-    await page.waitForTimeout(1000);
     console.log('ok: sign in, edit, create, delete, upload');
   } catch (e) {
     console.error(log);
