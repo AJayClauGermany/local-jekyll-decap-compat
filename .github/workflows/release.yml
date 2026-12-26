@@ -1,26 +1,48 @@
 name: Release
-# Push a tag such as v0.1.0 to publish the bundles that the start scripts download.
+# Publishes the bundles that the start scripts download, under the version in
+# Cargo.toml. Start it with "Run workflow" on the Actions page, or push a tag
+# such as v0.1.0.
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
 
 permissions:
   contents: read
 
+concurrency: release
+
 jobs:
   check:
     runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
-      - name: The tag has to match Cargo.toml
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - id: version
+        name: Check the version
+        run: |
+          tag=v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME, but the version in Cargo.toml is $tag."
+              exit 1
+            fi
+          elif [ "$GITHUB_REF_NAME" != main ]; then
+            echo "::error::Releases are made from the branch main."
+            exit 1
+          elif [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+            echo "::error::$tag is already released. Raise the version in Cargo.toml and Cargo.lock first."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   build:
     needs: check
     uses: ./.github/workflows/build.yml
 
   publish:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -33,7 +55,9 @@ jobs:
           cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - env:
           GH_TOKEN: ${{ github.token }}
-        # Nothing is visible until every file is there.
+          TAG: ${{ needs.check.outputs.tag }}
+        # Nothing is visible until every file is there. That also creates the
+        # tag, if there is none yet, on the commit that was tested.
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --generate-notes dist/*
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes dist/*
+          gh release edit "$TAG" --draft=false --latest

@@ -87,7 +87,7 @@ Sveltia CMS normally needs Chrome or Edge to open a local folder. The preview pa
 
 CI runs all of these on Windows, macOS and Linux.
 
-**Release:** set the version in `Cargo.toml`, then push a tag with the same number, such as `v0.1.0`. The start scripts pick up the new release at the next start.
+**Release:** set the version in `Cargo.toml` and run `cargo check`, which updates `Cargo.lock`. When that is in `main`, open *Actions > Release* on GitHub and click *Run workflow*. (Pushing a tag with the same number, such as `v0.1.0`, does the same.) The start scripts pick up the new release at the next start.
 
 **Staying in sync:** `versions.env` lists the versions of Rustyll, Cobalt and Sveltia CMS. Every Monday a workflow looks for newer ones, tests them and opens a pull request. For that, allow workflows to create pull requests under *Settings > Actions > General*; otherwise it opens an issue. It also tells when an engine has had no release for a long time.
 
