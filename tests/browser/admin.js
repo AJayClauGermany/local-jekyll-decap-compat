@@ -26,6 +26,7 @@ async function until(what, check) {
   const site = fs.mkdtempSync(path.join(os.tmpdir(), 'jekyll-local-test-'));
   fs.cpSync(path.join(__dirname, '../site'), site, { recursive: true });
   fs.appendFileSync(path.join(site, '_config.yml'), 'theme: minima\n');
+  fs.writeFileSync(path.join(site, 'images/dot.png'), dot);
   execFileSync('git', ['init', '-q'], { cwd: site });
   const post = path.join(site, '_posts/2024-03-10-hello.md');
   fs.writeFileSync(post, '---\ntitle: Hello\nextra: kept\n---\n\nFirst *text*\n');
@@ -46,6 +47,22 @@ async function until(what, check) {
     const preview = await context.newPage();
     await preview.goto(home);
     page = await context.newPage();
+    // WebKit reports it as an error when the CMS discards a temporary image
+    // before it was shown. Follow those images to tell this from real errors.
+    const blobs = new Map();
+    await page.exposeFunction('noteBlob', (url, info) => blobs.set(url.split('/').pop(), { ...blobs.get(url.split('/').pop()), ...info }));
+    await page.addInitScript(() => {
+      const { createObjectURL, revokeObjectURL } = URL;
+      URL.createObjectURL = (blob) => {
+        const url = createObjectURL.call(URL, blob);
+        window.noteBlob(url, { type: blob.type, size: blob.size, page: location.href });
+        return url;
+      };
+      URL.revokeObjectURL = (url) => {
+        window.noteBlob(url, { discarded: true });
+        revokeObjectURL.call(URL, url);
+      };
+    });
     page.on('pageerror', (e) => errors.push(String(e)));
 
     // Tabs in the background do not refresh.
@@ -105,10 +122,19 @@ async function until(what, check) {
     const image = path.join(site, 'images/up.png');
     await until('upload', () => fs.existsSync(image) && fs.readFileSync(image).equals(dot));
 
+    // Every image has to be visible, the new one included.
+    const images = () => page.evaluate(() => [...document.querySelectorAll('[role=grid] img, [role=listbox] img, main img')].map((i) => i.complete && i.naturalWidth > 0));
+    await until('thumbnails', async () => (await images()).length >= 2 && (await images()).every(Boolean));
+
     // Other pages in the browser must not get at the files.
     const stranger = await fetch(`${new URL(address).origin}/_local/fs/read?path=_config.yml`, { method: 'POST' });
     assert.equal(stranger.status, 403);
-    assert.deepEqual(errors, []);
+    const real = errors.filter((e) => {
+      const id = /Cannot load blob:.*\/([\w-]{36}) due to/.exec(e);
+      if (id) console.log(e, blobs.get(id[1]));
+      return !(id && blobs.get(id[1])?.discarded);
+    });
+    assert.deepEqual(real, []);
     assert.doesNotMatch(log, /rendered nothing/);
     console.log('ok: sign in, edit, create, delete, upload');
   } catch (e) {
