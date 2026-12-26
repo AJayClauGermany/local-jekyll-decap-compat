@@ -13,6 +13,59 @@ const path = require('path');
 
 const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
+// Runs in the page: which ways of showing an image work in this browser?
+async function probe(bytes) {
+  const png = () => new Blob([new Uint8Array(bytes)], { type: 'image/png' });
+  const show = (blob) =>
+    new Promise((resolve) => {
+      const image = new Image();
+      const url = URL.createObjectURL(blob);
+      image.onload = () => resolve(`ok ${blob.size} ${blob.type}`);
+      image.onerror = () => resolve(`FAILED ${blob.size} ${blob.type}`);
+      image.src = url;
+    });
+  const stored = (value) =>
+    new Promise((resolve, reject) => {
+      const open = indexedDB.open(`probe-${Math.random()}`, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('s');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const put = open.result.transaction('s', 'readwrite').objectStore('s').put(value, 'k');
+        put.onerror = () => reject(put.error);
+        put.onsuccess = () => {
+          const get = open.result.transaction('s').objectStore('s').get('k');
+          get.onsuccess = () => resolve(get.result);
+          get.onerror = () => reject(get.error);
+        };
+      };
+    });
+  const local = async () => {
+    const root = await window.showDirectoryPicker();
+    const dir = await root.getDirectoryHandle('images');
+    return (await dir.getFileHandle('dot.png')).getFile();
+  };
+  const converted = async (type) => {
+    const canvas = new OffscreenCanvas(8, 8);
+    canvas.getContext('2d').fillRect(0, 0, 8, 8);
+    return canvas.convertToBlob({ type });
+  };
+  const tries = {
+    memory: async () => png(),
+    file: async () => new File([png()], 'a.png', { type: 'image/png' }),
+    nestedFile: async () => new File([new File([png()], 'a.png')], 'b.png', { type: 'image/png' }),
+    local,
+    localCopied: async () => new Blob([await (await local()).arrayBuffer()], { type: 'image/png' }),
+    response: async () => (await fetch('../images/dot.png')).blob(),
+    stored: async () => stored(png()),
+    storedLocal: async () => stored(await local()),
+    webp: async () => converted('image/webp'),
+    storedWebp: async () => stored(await converted('image/webp')),
+  };
+  const out = {};
+  for (const [name, make] of Object.entries(tries)) out[name] = await make().then(show).catch((e) => `ERROR ${e}`);
+  return out;
+}
+
 async function until(what, check) {
   for (let i = 0; i < 50; i++) {
     const value = await check();
@@ -38,18 +91,18 @@ async function until(what, check) {
   server.stderr.on('data', (d) => (log += d));
   const browser = await playwright[process.argv[3] || 'chromium'].launch();
   let page;
+  const errors = [];
+  const blobs = new Map();
   try {
     const address = (await until('server start', () => log.match(/Editor: +(\S+)/)))[1];
     const home = new URL('..', address).href;
     const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     context.setDefaultTimeout(10000);
-    const errors = [];
     const preview = await context.newPage();
     await preview.goto(home);
     page = await context.newPage();
     // WebKit reports it as an error when the CMS discards a temporary image
     // before it was shown. Follow those images to tell this from real errors.
-    const blobs = new Map();
     await page.exposeFunction('noteBlob', (url, info) => blobs.set(url.split('/').pop(), { ...blobs.get(url.split('/').pop()), ...info }));
     await page.addInitScript(() => {
       const { createObjectURL, revokeObjectURL } = URL;
@@ -139,7 +192,11 @@ async function until(what, check) {
     console.log('ok: sign in, edit, create, delete, upload');
   } catch (e) {
     console.error(log);
-    if (page) await page.screenshot({ path: 'admin-failure.png' });
+    console.error({ errors, blobs });
+    if (page) {
+      await page.screenshot({ path: 'admin-failure.png' });
+      console.error('Images:', await page.evaluate(probe, [...dot]).catch(String));
+    }
     throw e;
   } finally {
     await browser.close();

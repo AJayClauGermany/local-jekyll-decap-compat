@@ -30,7 +30,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -39,6 +40,14 @@ jobs:
           restore-keys: ${{ matrix.name }}-
       - run: cargo test --release --locked
       - run: python scripts/bundle.py --output bundle --archive dist
+      # Now rather than at the end: building takes long, and a failing test does not spoil it.
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Start scripts
         run: python tests/launcher.py dist/jekyll-local-${{ matrix.name }}.tar.gz
       - name: Install browsers
