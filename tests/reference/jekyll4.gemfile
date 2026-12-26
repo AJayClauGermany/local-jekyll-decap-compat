@@ -1,0 +1,14 @@
+# For themes that GitHub Pages cannot build itself, only GitHub Actions can.
+source "https://rubygems.org"
+gem "jekyll", "~> 4.4"
+group :jekyll_plugins do
+  gem "jekyll-feed"
+  gem "jekyll-seo-tag"
+  gem "jekyll-sitemap"
+  gem "jekyll-paginate"
+  gem "jekyll-redirect-from"
+  gem "jekyll-include-cache"
+  gem "jekyll-archives"
+  gem "jemoji"
+  gem "jekyll-mentions"
+end

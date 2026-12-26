@@ -1,0 +1,8 @@
+# These run on the systems named by their endings.
+*.sh text eol=lf
+*.command text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=lf
+# Tests compare these byte by byte.
+tests/site/** -text
+src/assets/** text eol=lf

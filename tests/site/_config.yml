@@ -1,0 +1,32 @@
+repository: example/compat
+title: Compatibility & Friends
+description: >-
+  A site that uses "a bit of everything", to compare
+  our output with real Jekyll.
+url: https://example.com
+baseurl: /blog
+author: Ana
+permalink: /:categories/:year/:title/
+paginate: 2
+paginate_path: /page:num/
+plugins:
+  - jekyll-feed
+  - jekyll-seo-tag
+  - jekyll-sitemap
+  - jekyll-paginate
+  - jekyll-redirect-from
+  - jemoji
+  - jekyll-mentions
+  - jekyll-include-cache
+collections:
+  recipes:
+    output: true
+    permalink: /cook/:name/
+  people:
+defaults:
+  - scope: {path: "", type: posts}
+    values: {layout: post, comments: yes}
+  - scope: {path: "_recipes"}
+    values: {servings: 4}
+exclude: [secret.txt, "*.bak"]
+include: [.well-known]

@@ -1,0 +1,6 @@
+---
+---
+$c: #336699;
+{% assign w = 40 %}
+.extra { width: {{ w }}rem; a { color: darken($c, 10%); &:hover { color: rgba($c, .5); } } }
+@media (min-width: 30em) { .extra { margin: { top: 1px; bottom: 2px / 2; } } }

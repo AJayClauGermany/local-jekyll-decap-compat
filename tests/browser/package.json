@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Browser test for the editor",
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

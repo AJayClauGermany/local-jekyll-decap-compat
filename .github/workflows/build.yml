@@ -1,0 +1,92 @@
+name: Build bundles
+# Builds and tests a bundle for every system. Used by CI and by releases.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Linux on offer, so that the programs also run on older systems.
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, name: linux-arm64 }
+          - { os: macos-15-intel, name: macos-x64 }
+          - { os: macos-15, name: macos-arm64 }
+          - { os: windows-2022, name: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.name }}-${{ hashFiles('versions.env', 'Cargo.lock') }}
+          restore-keys: ${{ matrix.name }}-
+      - run: cargo test --release --locked
+      - run: python scripts/bundle.py --output bundle --archive dist
+      - name: Start scripts
+        run: python tests/launcher.py dist/jekyll-local-${{ matrix.name }}.tar.gz
+      - name: Install browsers
+        working-directory: tests/browser
+        run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium ${{ matrix.name == 'linux-x64' && 'firefox webkit' || '' }}
+      - name: Editor
+        run: |
+          for browser in chromium ${{ matrix.name == 'linux-x64' && 'firefox webkit' || '' }}; do
+            node tests/browser/admin.js bundle/jekyll-local $browser
+          done
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-${{ matrix.name }}
+          path: admin-failure.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.name }}
+          path: dist/*.tar.gz
+          compression-level: 0
+
+  compatibility:
+    name: Compare with real Jekyll
+    needs: bundle
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/tests/reference/Gemfile
+      JEKYLL4_GEMFILE: ${{ github.workspace }}/tests/reference/jekyll4.gemfile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.3" }
+      - uses: actions/cache@v4
+        with:
+          path: ~/gems
+          key: gems-${{ hashFiles('tests/reference/*') }}
+      - run: |
+          bundle config set --global path ~/gems
+          bundle install --jobs 4
+          BUNDLE_GEMFILE=$JEKYLL4_GEMFILE bundle install --jobs 4
+      - uses: actions/download-artifact@v4
+        with: { name: bundle-linux-x64, path: dist }
+      - run: mkdir bundle && tar -xzf dist/jekyll-local-linux-x64.tar.gz -C bundle
+      - run: python tests/compat.py --bin bundle/jekyll-local --work "$RUNNER_TEMP/compat"
+      - name: With Windows line endings
+        run: python tests/compat.py --bin bundle/jekyll-local --work "$RUNNER_TEMP/compat" --crlf --theme minima --theme just-the-docs

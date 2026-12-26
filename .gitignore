@@ -1,0 +1,9 @@
+/target/
+/dist/
+/bundle/
+node_modules/
+__pycache__/
+.sass-cache/
+admin-failure.png
+/tests/reference/Gemfile.lock
+/tests/reference/jekyll4.gemfile.lock
