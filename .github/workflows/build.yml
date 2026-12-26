@@ -48,6 +48,13 @@ jobs:
             ~/.cargo/registry
             target
           key: ${{ steps.cache.outputs.cache-primary-key }}
+      # Before the tests, so that the comparison below runs in any case.
+      # Releases still wait for every test to pass.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.name }}
+          path: dist/*.tar.gz
+          compression-level: 0
       - name: Start scripts
         run: python tests/launcher.py dist/jekyll-local-${{ matrix.name }}.tar.gz
       - name: Install browsers
@@ -64,11 +71,6 @@ jobs:
           name: failure-${{ matrix.name }}
           path: admin-failure.png
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7
-        with:
-          name: bundle-${{ matrix.name }}
-          path: dist/*.tar.gz
-          compression-level: 0
 
   compatibility:
     name: Compare with real Jekyll
