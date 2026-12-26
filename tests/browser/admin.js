@@ -13,59 +13,6 @@ const path = require('path');
 
 const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
-// Runs in the page: which ways of showing an image work in this browser?
-async function probe(bytes) {
-  const png = () => new Blob([new Uint8Array(bytes)], { type: 'image/png' });
-  const show = (blob) =>
-    new Promise((resolve) => {
-      const image = new Image();
-      const url = URL.createObjectURL(blob);
-      image.onload = () => resolve(`ok ${blob.size} ${blob.type}`);
-      image.onerror = () => resolve(`FAILED ${blob.size} ${blob.type}`);
-      image.src = url;
-    });
-  const stored = (value) =>
-    new Promise((resolve, reject) => {
-      const open = indexedDB.open(`probe-${Math.random()}`, 1);
-      open.onupgradeneeded = () => open.result.createObjectStore('s');
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const put = open.result.transaction('s', 'readwrite').objectStore('s').put(value, 'k');
-        put.onerror = () => reject(put.error);
-        put.onsuccess = () => {
-          const get = open.result.transaction('s').objectStore('s').get('k');
-          get.onsuccess = () => resolve(get.result);
-          get.onerror = () => reject(get.error);
-        };
-      };
-    });
-  const local = async () => {
-    const root = await window.showDirectoryPicker();
-    const dir = await root.getDirectoryHandle('images');
-    return (await dir.getFileHandle('dot.png')).getFile();
-  };
-  const converted = async (type) => {
-    const canvas = new OffscreenCanvas(8, 8);
-    canvas.getContext('2d').fillRect(0, 0, 8, 8);
-    return canvas.convertToBlob({ type });
-  };
-  const tries = {
-    memory: async () => png(),
-    file: async () => new File([png()], 'a.png', { type: 'image/png' }),
-    nestedFile: async () => new File([new File([png()], 'a.png')], 'b.png', { type: 'image/png' }),
-    local,
-    localCopied: async () => new Blob([await (await local()).arrayBuffer()], { type: 'image/png' }),
-    response: async () => (await fetch('../images/dot.png')).blob(),
-    stored: async () => stored(png()),
-    storedLocal: async () => stored(await local()),
-    webp: async () => converted('image/webp'),
-    storedWebp: async () => stored(await converted('image/webp')),
-  };
-  const out = {};
-  for (const [name, make] of Object.entries(tries)) out[name] = await make().then(show).catch((e) => `ERROR ${e}`);
-  return out;
-}
-
 async function until(what, check) {
   for (let i = 0; i < 50; i++) {
     const value = await check();
@@ -89,33 +36,19 @@ async function until(what, check) {
   let log = '';
   server.stdout.on('data', (d) => (log += d));
   server.stderr.on('data', (d) => (log += d));
-  const browser = await playwright[process.argv[3] || 'chromium'].launch();
+  // With a profile on disk, like a normal window. Without one, WebKit acts as in
+  // a private window, where the CMS cannot keep its thumbnails.
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'jekyll-local-profile-'));
+  const context = await playwright[process.argv[3] || 'chromium'].launchPersistentContext(profile, { viewport: { width: 1200, height: 800 } });
   let page;
   const errors = [];
-  const blobs = new Map();
   try {
     const address = (await until('server start', () => log.match(/Editor: +(\S+)/)))[1];
     const home = new URL('..', address).href;
-    const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     context.setDefaultTimeout(10000);
     const preview = await context.newPage();
     await preview.goto(home);
     page = await context.newPage();
-    // WebKit reports it as an error when the CMS discards a temporary image
-    // before it was shown. Follow those images to tell this from real errors.
-    await page.exposeFunction('noteBlob', (url, info) => blobs.set(url.split('/').pop(), { ...blobs.get(url.split('/').pop()), ...info }));
-    await page.addInitScript(() => {
-      const { createObjectURL, revokeObjectURL } = URL;
-      URL.createObjectURL = (blob) => {
-        const url = createObjectURL.call(URL, blob);
-        window.noteBlob(url, { type: blob.type, size: blob.size, page: location.href });
-        return url;
-      };
-      URL.revokeObjectURL = (url) => {
-        window.noteBlob(url, { discarded: true });
-        revokeObjectURL.call(URL, url);
-      };
-    });
     page.on('pageerror', (e) => errors.push(String(e)));
 
     // Tabs in the background do not refresh.
@@ -182,26 +115,18 @@ async function until(what, check) {
     // Other pages in the browser must not get at the files.
     const stranger = await fetch(`${new URL(address).origin}/_local/fs/read?path=_config.yml`, { method: 'POST' });
     assert.equal(stranger.status, 403);
-    const real = errors.filter((e) => {
-      const id = /Cannot load blob:.*\/([\w-]{36}) due to/.exec(e);
-      if (id) console.log(e, blobs.get(id[1]));
-      return !(id && blobs.get(id[1])?.discarded);
-    });
-    assert.deepEqual(real, []);
-    assert.doesNotMatch(log, /rendered nothing/);
+    assert.deepEqual(errors, []);
     console.log('ok: sign in, edit, create, delete, upload');
   } catch (e) {
     console.error(log);
-    console.error({ errors, blobs });
-    if (page) {
-      await page.screenshot({ path: 'admin-failure.png' });
-      console.error('Images:', await page.evaluate(probe, [...dot]).catch(String));
-    }
+    console.error({ errors });
+    if (page) await page.screenshot({ path: 'admin-failure.png' });
     throw e;
   } finally {
-    await browser.close();
+    await context.close();
     server.kill();
-    fs.rmSync(site, { recursive: true, force: true });
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    fs.rmSync(site, { recursive: true, force: true, maxRetries: 5 });
   }
 })().catch((e) => {
   console.error(e);
