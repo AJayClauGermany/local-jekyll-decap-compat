@@ -13,6 +13,52 @@ const path = require('path');
 
 const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
+// Finds out what makes a browser complain about blobs that are fine.
+async function probe(page, errors, bytes) {
+  const steps = {
+    arrayBuffer: (b) => b.arrayBuffer(),
+    text: (b) => b.text(),
+    slice: (b) => b.slice(0, 9).arrayBuffer(),
+    post: (b) => fetch('/_local/version', { method: 'POST', body: b }),
+    objectUrl: async (b) => {
+      const url = URL.createObjectURL(b);
+      await new Promise((r) => Object.assign(new Image(), { onload: r, onerror: r, src: url }));
+      URL.revokeObjectURL(url);
+    },
+    ...Object.fromEntries(
+      ['memory', 'canvas', 'file'].map((kind) => [`store ${kind}`, null]),
+    ),
+  };
+  for (const [name, step] of Object.entries(steps)) {
+    const before = errors.length;
+    const store = async ([bytes, kind]) => {
+      let blob = new Blob([new Uint8Array(bytes)], { type: 'image/png' });
+      if (kind === 'file') blob = new File([blob], 'a.png');
+      if (kind === 'canvas') {
+        const canvas = new OffscreenCanvas(8, 8);
+        canvas.getContext('2d').fillRect(0, 0, 8, 8);
+        blob = await canvas.convertToBlob({ type: 'image/webp' });
+      }
+      const db = await new Promise((ok, no) => {
+        const open = indexedDB.open(`probe-${kind}`, 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('s');
+        open.onsuccess = () => ok(open.result);
+        open.onerror = () => no(open.error);
+      });
+      const done = (r) => new Promise((ok, no) => Object.assign(r, { onsuccess: () => ok(r.result), onerror: () => no(r.error) }));
+      await done(db.transaction('s', 'readwrite').objectStore('s').put(blob, 'k'));
+      const back = await done(db.transaction('s').objectStore('s').get('k'));
+      return `stored ${blob.size}, got ${back.size}, read ${(await back.arrayBuffer()).byteLength}`;
+    };
+    const run = step
+      ? page.evaluate(`(${step})(new Blob([new Uint8Array(${JSON.stringify(bytes)})], { type: 'image/png' })).then(() => 'ok')`)
+      : page.evaluate(store, [bytes, name.split(' ')[1]]);
+    const result = await run.catch(String);
+    await page.waitForTimeout(300);
+    console.error(`${name}: ${result}`, errors.slice(before));
+  }
+}
+
 async function until(what, check) {
   for (let i = 0; i < 50; i++) {
     const value = await check();
@@ -121,6 +167,7 @@ async function until(what, check) {
     console.error(log);
     console.error({ errors });
     if (page) await page.screenshot({ path: 'admin-failure.png' });
+    if (page) await probe(page, errors, [...dot]).catch(console.error);
     throw e;
   } finally {
     await context.close();
