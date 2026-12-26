@@ -6,3 +6,5 @@
 # Tests compare these byte by byte.
 tests/site/** -text
 src/assets/** text eol=lf
+# Work by others.
+vendor/** linguist-vendored

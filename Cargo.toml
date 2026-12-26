@@ -36,3 +36,9 @@ strip = true
 # Dependencies do the heavy lifting, so keep them fast in debug builds too.
 [profile.dev.package."*"]
 opt-level = 2
+
+# grass_compiler 0.13.4 with one change, marked "Changed for jekyll-local" in
+# src/selector/extend/extended_selector.rs: @extend skipped some rules at random.
+# Remove it when a newer grass passes the test `extends_every_rule`.
+[patch.crates-io]
+grass_compiler = { path = "vendor/grass_compiler" }

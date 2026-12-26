@@ -812,7 +812,11 @@ pub fn branch(source: &std::path::Path) -> String {
 fn revision(source: &std::path::Path) -> Option<String> {
     let head = git_file(source, "HEAD")?;
     match head.trim().strip_prefix("ref: ") {
-        Some(r) => git_file(source, r).map(|s| s.trim().to_string()),
+        // Git moves branches that have not changed for a while into one file.
+        Some(r) => git_file(source, r).map(|s| s.trim().to_string()).or_else(|| {
+            let packed = git_file(source, "packed-refs")?;
+            packed.lines().filter_map(|l| l.split_once(' ')).find(|(_, name)| *name == r).map(|(id, _)| id.to_string())
+        }),
         None => Some(head.trim().to_string()),
     }
 }
@@ -826,6 +830,19 @@ mod tests {
         assert_eq!(minify("<a>\n  <b>\n", &[">\n", "}"], false), "<a>\n<b>\n");
         assert_eq!(minify("{% x %}\n  y", &["}"], false), "{% x %}y");
         assert_eq!(minify("}\n -y", &["}"], true), "} -y");
+    }
+
+    #[test]
+    fn finds_the_last_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = dir.path().join(".git");
+        std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        assert_eq!(revision(dir.path()), None);
+        std::fs::write(git.join("packed-refs"), "# pack-refs with: peeled\n12 refs/heads/main-2\n34 refs/heads/main\n").unwrap();
+        assert_eq!(revision(&dir.path().join("docs")).as_deref(), Some("34"));
+        std::fs::write(git.join("refs/heads/main"), "56\n").unwrap();
+        assert_eq!(revision(dir.path()).as_deref(), Some("56"));
     }
 
     #[test]

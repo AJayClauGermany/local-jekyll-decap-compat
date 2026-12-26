@@ -359,7 +359,8 @@ impl Site {
     fn read_files(&mut self, opts: &Options) -> Result<()> {
         let include = PathSet::new(self.config.get("include"));
         let exclude = PathSet::new(self.config.get("exclude"));
-        let always = PathSet::new(&["node_modules/", "vendor/bundle/", "Gemfile", ".git/", ".jekyll-local/"].map(Value::from).to_vec().into());
+        // On GitHub these do not exist, so Jekyll would not have to be told.
+        let always = PathSet::new(&["node_modules/", "vendor/bundle/", ".git/", ".jekyll-local/"].map(Value::from).to_vec().into());
         let collections = self.config.get("collections").as_object().cloned().unwrap_or_default();
         let collections_dir = self.config.str("collections_dir");
         let collections_dir = collections_dir.trim_matches('/');

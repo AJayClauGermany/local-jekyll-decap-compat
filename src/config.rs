@@ -52,6 +52,19 @@ const GITHUB_PAGES_PLUGINS: &[&str] = &[
     "jekyll-titles-from-headings",
 ];
 
+const JEKYLL_4_EXCLUDES: &[&str] = &[
+    ".sass-cache",
+    ".jekyll-cache",
+    "gemfiles",
+    "Gemfile",
+    "Gemfile.lock",
+    "node_modules",
+    "vendor/bundle/",
+    "vendor/cache/",
+    "vendor/gems/",
+    "vendor/ruby/",
+];
+
 pub struct Config {
     pub map: Map,
     /// Built by GitHub Pages itself, rather than by a Jekyll 4 Actions workflow.
@@ -101,6 +114,10 @@ impl Config {
             // Actions builds load whatever the Gemfile lists.
             let gem = Regex::new(r#"(?m)^\s*gem\s+["']((?:jekyll-|jemoji)[\w-]*)["']"#)?;
             gem.captures_iter(&gemfile).for_each(|c| add(&c[1]));
+            // Jekyll 4 adds a site's own list to this one, older versions replace it.
+            let mut exclude = user.get("exclude").map(Value::to_list).unwrap_or_default();
+            exclude.extend(JEKYLL_4_EXCLUDES.iter().map(|&e| e.into()));
+            map.insert("exclude".into(), exclude.into());
             if !user.contains_key("future") {
                 map.insert("future".into(), false.into());
             }

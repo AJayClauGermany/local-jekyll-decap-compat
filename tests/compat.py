@@ -77,12 +77,16 @@ def fixture(theme, dest, work):
             text = text.replace("layout: post", "layout: single")
     elif theme != "none":
         text += f"theme: {theme}\n"
+    # Jekyll only loads the gem's settings when it finds a Gemfile in the current directory.
+    shutil.copy(HERE / "reference" / ("jekyll4.gemfile" if theme in JEKYLL4 else "Gemfile"), dest / "Gemfile")
     if theme in JEKYLL4:
-        gems = (HERE / "reference/jekyll4.gemfile").read_text("utf-8")
-        (dest / "Gemfile").write_text(gems, "utf-8")
         (dest / ".github/workflows").mkdir(parents=True)
         (dest / ".github/workflows/pages.yml").write_text("run: bundle exec jekyll build\n", "utf-8")
     config.write_text(text, "utf-8")
+    # Themes put the id of the last commit into addresses; the same one everywhere.
+    who = {f"GIT_{r}_{k}": v for r in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "t"), ("EMAIL", "t@example.com"), ("DATE", "2024-01-01T00:00:00Z"))}
+    for cmd in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "Site"]):
+        subprocess.run(["git", *cmd], cwd=dest, env=dict(os.environ, **who), check=True)
     return dest
 
 
@@ -102,10 +106,8 @@ def reference(theme, work):
         # The fixture's repository does not exist, so never ask GitHub about it.
         env.update(PAGES_API_URL="http://127.0.0.1:9", no_proxy="127.0.0.1", NO_NETRC="1")
         cmd = ["bundle", "exec", "jekyll", "build", "-s", str(site), "-d", str(out)]
-        # Jekyll only loads the gem's settings when it finds a Gemfile in the current directory.
-        env["BUNDLE_GEMFILE"] = os.environ["JEKYLL4_GEMFILE" if theme in JEKYLL4 else "BUNDLE_GEMFILE"]
-        cwd = Path(env["BUNDLE_GEMFILE"]).resolve().parent
-        if run(cmd, work / f"ref-{theme}.log", env=env, cwd=cwd):
+        env["BUNDLE_GEMFILE"] = str(Path(os.environ["JEKYLL4_GEMFILE" if theme in JEKYLL4 else "BUNDLE_GEMFILE"]).resolve())
+        if run(cmd, work / f"ref-{theme}.log", env=env, cwd=site):
             shutil.rmtree(out, ignore_errors=True)
             return None
     return out

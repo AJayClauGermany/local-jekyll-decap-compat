@@ -266,6 +266,14 @@ mod tests {
         assert!(!css.contains("jl-") && !css.contains("unused"), "{css}");
     }
 
+    /// grass sometimes took equal rules for one, and extended only that.
+    #[test]
+    fn extends_every_rule() {
+        let scss = format!("{}.b {{ @extend .a }}", ".a { top: 0 }\n".repeat(200));
+        let css = compile(&scss, grass::Options::default()).unwrap();
+        assert_eq!(css.matches(".a, .b {").count(), 200);
+    }
+
     #[test]
     fn dots_in_file_names() {
         let dir = tempfile::tempdir().unwrap();

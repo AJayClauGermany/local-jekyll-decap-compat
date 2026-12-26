@@ -22,6 +22,8 @@ The themes GitHub Pages offers, unmodified: minima (MIT), jekyll-swiss (MIT), je
 
 ## Parts of this source code
 
+`vendor/grass_compiler` is version 0.13.4 of [grass](https://github.com/connorskees/grass) by Connor Skees with one fix, under the MIT License in that folder.
+
 - The templates in `src/assets/plugins` are adapted from [jekyll-feed](https://github.com/jekyll/jekyll-feed), [jekyll-seo-tag](https://github.com/jekyll/jekyll-seo-tag), [jekyll-sitemap](https://github.com/jekyll/jekyll-sitemap) and [jekyll-redirect-from](https://github.com/jekyll/jekyll-redirect-from).
 - `src/assets/emoji.txt` is a list from [gemoji](https://github.com/github/gemoji).
 
