@@ -121,7 +121,7 @@ def check(theme, engine, args):
     site = fixture(theme, args.work / "src" / name, args.work)
     if args.crlf:
         for f in site.rglob("*"):
-            if f.is_file() and b"\0" not in f.read_bytes():
+            if f.is_file() and ".git" not in f.relative_to(site).parts and b"\0" not in f.read_bytes():
                 f.write_bytes(f.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     out, log = args.work / "out" / name, args.work / f"{name}.log"
     code = run([args.bin, "build", str(site), "--output", str(out), "--engine", engine], log)
